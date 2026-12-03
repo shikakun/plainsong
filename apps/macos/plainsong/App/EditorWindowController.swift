@@ -5,7 +5,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// ステータスバーを本文に重ねるための入れ物。NSScrollViewは、サブビューにAuto Layoutの結果を反映しない
     let container = NSView()
     let scrollView = NSScrollView()
-    let textView: NSTextView
+    let textView: EditorTextView
     let layoutManager: LineHeightSegmentLayoutManager
     /// レイアウトマネージャーはデリゲートを弱参照で持つので、ここで持っておく
     let whitespaceMarkers = WhitespaceMarkers()
@@ -437,7 +437,12 @@ extension EditorWindowController {
                 right: 0
             )
         let before = isVertical ? clipInsets.top : 0
-        textView.setLineInsets(leading: leading - before, trailing: trailing, clipLength: clipLength - before)
+        textView.setInsets(
+            leading: leading - before,
+            trailing: trailing,
+            clipLength: clipLength - before,
+            endSpace: settings.endSpace(clipSize: clipSize, clipInsets: clipInsets)
+        )
         // 大きさが0のウィンドウで縦書きに組むと、テキストビューの原点が行末の余白の分だけずれ、横書きに切り替えても残る
         if textView.frame.origin != .zero {
             textView.setFrameOrigin(.zero)
@@ -445,7 +450,6 @@ extension EditorWindowController {
         setContentInsets(clipInsets)
         manuscriptGridView?.needsDisplay = true
         ruledLinesView?.needsDisplay = true
-        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: statusBarHeight, right: 0)
         setNeedsDocumentLayout()
     }
 

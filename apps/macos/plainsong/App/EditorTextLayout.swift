@@ -167,14 +167,14 @@ extension EditorWindowController {
     }
 
     /// scrollableTextView()ではレイアウトマネージャーを差し替えられないので、同じ構成を自分で組む
-    static func makeTextView() -> (NSTextView, LineHeightSegmentLayoutManager) {
+    static func makeTextView() -> (EditorTextView, LineHeightSegmentLayoutManager) {
         let layoutManager = LineHeightSegmentLayoutManager()
         let contentStorage = TrailingNewlineContentStorage()
         contentStorage.addTextLayoutManager(layoutManager)
         contentStorage.delegate = ParagraphIndentRules.shared
         let container = EditorTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         layoutManager.textContainer = container
-        let textView = NSTextView(frame: .zero, textContainer: container)
+        let textView = EditorTextView(frame: .zero, textContainer: container)
         textView.autoresizingMask = [.width, .height]
         textView.isVerticallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -209,19 +209,33 @@ extension EditorWindowController {
     }
 }
 
-extension NSTextView {
+/// 縦書きでは座標系ごと回転するので、テキストビューの中では横書きと同じく、y方向に行が進む
+final class EditorTextView: NSTextView {
+    /// 最後の行を、先頭を表示したときの最初の行と同じ位置までスクロールできるよう、文書の末尾に空ける余白
+    private(set) var endSpace: CGFloat = 0
+
+    /// textContainerInsetは文書の先頭と末尾に同じだけ空けるので、余白の半分ずつを足し、原点を先頭の側に戻して末尾にまとめる
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x, y: origin.y - endSpace / 2)
+    }
+
     /// textContainerInsetは行頭と行末に同じ幅しか空けられないので、行末の余白は行の長さで決める
     /// 縦書きでもテキストコンテナの幅が行の長さになるので、clipLengthには行に使える高さを渡す
     /// ウィンドウの大きさを変えているあいだは何度も呼ばれるので、変わったときだけ渡す
-    func setLineInsets(leading: CGFloat, trailing: CGFloat, clipLength: CGFloat) {
+    func setInsets(leading: CGFloat, trailing: CGFloat, clipLength: CGFloat, endSpace: CGFloat) {
         guard let textContainer = textContainer as? EditorTextContainer else { return }
         textContainer.lineLength = max(clipLength - leading - trailing, 0)
-        let inset = NSSize(width: leading, height: LineHeightSegmentLayoutManager.bandOverhang)
-        if textContainerInset != inset {
-            textContainerInset = inset
-        }
+        // NSTextViewは原点を整数に丸めるので、半分に端数があると本文の位置がずれる
+        let half = (endSpace / 2).rounded(.down)
+        let inset = NSSize(width: leading, height: LineHeightSegmentLayoutManager.bandOverhang + half)
+        guard textContainerInset != inset else { return }
+        self.endSpace = half * 2
+        textContainerInset = inset
     }
+}
 
+extension NSTextView {
     var nonEmptySelectedRanges: [NSRange] {
         selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
     }

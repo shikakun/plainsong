@@ -6,7 +6,7 @@ final class StatusBar: NSView {
     /// 歯車のボタンの右端から、中のアイコンの右端までの幅
     private static let settingsIconPadding: CGFloat = 12
 
-    private let textView: NSTextView
+    private let textView: EditorTextView
     private let background = BackgroundView()
     private let items = NSStackView()
     private lazy var itemsLeading = items.leadingAnchor.constraint(equalTo: leadingAnchor)
@@ -52,7 +52,7 @@ final class StatusBar: NSView {
         showsOnHover ? isPointerInside : isTextBehind
     }
 
-    init(textView: NSTextView) {
+    init(textView: EditorTextView) {
         self.textView = textView
         settingsButton = NSButton(
             image: NSImage(systemSymbolName: "gear", accessibilityDescription: nil) ?? NSImage(),
@@ -96,7 +96,7 @@ final class StatusBar: NSView {
             owner: self
         ))
 
-        // 本文のビューは、文字がステータスバーの帯まで届くと最小の高さを超えて伸びるので、高さの変化で気づける
+        // 本文のビューは文字に合わせて伸び縮みするので、高さの変化で気づける
         if let clipView = textView.enclosingScrollView?.contentView {
             for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
                 NotificationCenter.default.addObserver(
@@ -201,10 +201,10 @@ final class StatusBar: NSView {
         fade()
     }
 
-    /// 本文のビューは、文字がステータスバーの帯に届くまでは最小の高さのままで、下端は帯より上にある。届くと文字に合わせて伸びる
+    /// 本文のビューの下端は、文字の末尾に`endSpace`の余白を足した位置にある
     /// 文字を組んだ範囲（usageBoundsForTextContainer）は、文字を消してもすぐには縮まないので使わない
     private func measureTextBehind() -> Bool {
-        convert(NSPoint(x: 0, y: textView.bounds.maxY), from: textView).y < Self.height
+        convert(NSPoint(x: 0, y: textView.bounds.maxY - textView.endSpace), from: textView).y < Self.height
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
