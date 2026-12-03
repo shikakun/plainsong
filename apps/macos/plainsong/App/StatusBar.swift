@@ -96,7 +96,6 @@ final class StatusBar: NSView {
             owner: self
         ))
 
-        // 本文のビューは文字に合わせて伸び縮みするので、高さの変化で気づける
         if let clipView = textView.enclosingScrollView?.contentView {
             for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
                 NotificationCenter.default.addObserver(
@@ -201,7 +200,6 @@ final class StatusBar: NSView {
         fade()
     }
 
-    /// 本文のビューの下端は、文字の末尾に`endSpace`の余白を足した位置にある
     /// 文字を組んだ範囲（usageBoundsForTextContainer）は、文字を消してもすぐには縮まないので使わない
     private func measureTextBehind() -> Bool {
         convert(NSPoint(x: 0, y: textView.bounds.maxY - textView.endSpace), from: textView).y < Self.height

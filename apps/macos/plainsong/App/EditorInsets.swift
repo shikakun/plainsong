@@ -42,8 +42,7 @@ extension EditorSettings {
         return usesReadableWidth ? min(Int(readableWidth.ems(in: orientation)), fitting) : fitting
     }
 
-    /// 最後の行を、先頭を表示したときの最初の行と同じ位置まで上げられる量
-    /// 改行で終わる文書の最後の空の行は、行間を含まない高さで組まれる
+    /// 改行で終わる文書では、最後の空の行が行間を含まない高さで組まれるので、行送りではなく行の高さを引く
     func endSpace(clipSize: CGSize, clipInsets: NSEdgeInsets) -> CGFloat {
         let visibleLength = orientation == .vertical
             ? clipSize.width - clipInsets.left - clipInsets.right

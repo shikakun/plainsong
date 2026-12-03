@@ -181,8 +181,8 @@ extension EditorWindowController {
         return (textView, layoutManager)
     }
 
-    /// TextKit 2は見えている範囲しか組まず、残りの高さを見積もる。見積もりのままだと、スクロールするたびに文書の長さが変わり、組み直したときに見ている行がずれる
-    /// 一度組めば、編集しても組み直すのは編集した段落だけなので、組み方が変わったときと、組版の属性を見えている範囲の外まで付け直したときに文書全体を組む
+    /// TextKit 2は見えている範囲だけを組み、残りの高さは見積もりで済ませる。見積もりのままでは、スクロールするたびに文書の長さが変わり、組み直したときに見ている行もずれてしまう
+    /// 一度組んでおけば、あとは編集した段落しか組み直さない
     func setNeedsDocumentLayout() {
         documentLayoutTask = documentLayoutTask ?? Task { [weak self] in
             self?.layoutDocument()
@@ -191,7 +191,7 @@ extension EditorWindowController {
 
     func didProcessEdits(_ range: NSRange) {
         typesetter.typeset(range)
-        // 打鍵で付け直す段落は見えている範囲にあり、NSTextViewが組む
+        // 打鍵で付け直すのは見えている段落なので、組むのはNSTextViewに任せる
         let viewport = layoutManager.textViewportLayoutController.viewportRange
         guard let viewport, let typeset = layoutManager.textRange(for: range), viewport.contains(typeset) else {
             setNeedsDocumentLayout()
@@ -199,8 +199,7 @@ extension EditorWindowController {
         }
     }
 
-    /// 本文を変えると組版の属性を付け直してレイアウトが無効になるので、付け直すまで待つ
-    /// ウィンドウの大きさを変えているあいだは行の長さが変わり続けるので、`windowDidEndLiveResize(_:)`で組む
+    /// 本文を変えると、組版の属性を付け直すときにレイアウトが無効になるので、付け直し終わるまで待つ
     private func layoutDocument() {
         documentLayoutTask = nil
         guard !markdownHighlighter.hasPendingEdits, window?.inLiveResize != true else { return }
@@ -209,12 +208,11 @@ extension EditorWindowController {
     }
 }
 
-/// 縦書きでは座標系ごと回転するので、テキストビューの中では横書きと同じく、y方向に行が進む
+/// 縦書きでは座標系ごと回転するため、テキストビューの中では横書きと同じように、行はy方向に進む
 final class EditorTextView: NSTextView {
-    /// 最後の行を、先頭を表示したときの最初の行と同じ位置までスクロールできるよう、文書の末尾に空ける余白
     private(set) var endSpace: CGFloat = 0
 
-    /// textContainerInsetは文書の先頭と末尾に同じだけ空けるので、余白の半分ずつを足し、原点を先頭の側に戻して末尾にまとめる
+    /// textContainerInsetは文書の先頭と末尾に同じ余白を空けるので、半分ずつ両側に足したうえで原点を先頭の側へ戻し、末尾にまとめる
     override var textContainerOrigin: NSPoint {
         let origin = super.textContainerOrigin
         return NSPoint(x: origin.x, y: origin.y - endSpace / 2)
@@ -226,7 +224,7 @@ final class EditorTextView: NSTextView {
     func setInsets(leading: CGFloat, trailing: CGFloat, clipLength: CGFloat, endSpace: CGFloat) {
         guard let textContainer = textContainer as? EditorTextContainer else { return }
         textContainer.lineLength = max(clipLength - leading - trailing, 0)
-        // NSTextViewは原点を整数に丸めるので、半分に端数があると本文の位置がずれる
+        // NSTextViewは原点を整数に丸めるので、半分の量に端数があると本文の位置がずれる
         let half = (endSpace / 2).rounded(.down)
         let inset = NSSize(width: leading, height: LineHeightSegmentLayoutManager.bandOverhang + half)
         guard textContainerInset != inset else { return }
