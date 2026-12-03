@@ -54,7 +54,29 @@ struct DocumentLayoutTests {
         expectHeightKeptWhileScrolling(editor)
     }
 
-    /// 開くとカーソルは末尾にある
+    @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
+    func keepsPrecedingLinesWhileInsertingNewlines(orientation: EditorSettings.Orientation) async throws {
+        let editor = try await makeEditor(Self.unevenText, orientation: orientation)
+        let text = Self.unevenText as NSString
+        var paragraph = 0
+        for _ in 0 ..< 100 {
+            paragraph = NSMaxRange(text.lineRange(for: NSRange(location: paragraph, length: 0)))
+        }
+        editor.textView.setSelectedRange(NSRange(location: paragraph, length: 0))
+        editor.textView.scrollRangeToVisible(editor.textView.selectedRange())
+        editor.layoutManager.textViewportLayoutController.layoutViewport()
+        let preceding = NSRange(location: paragraph - 2, length: 1)
+        let before = try visibleFrame(of: preceding, in: editor)
+        for _ in 0 ..< 3 {
+            editor.textView.insertNewline(nil)
+            // 打鍵のあいだに、NSTextViewは見えている範囲を組み直す
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(try visibleFrame(of: preceding, in: editor) == before)
+        try await waitForLayout(of: editor)
+        #expect(try visibleFrame(of: preceding, in: editor) == before)
+    }
+
     @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
     func opensWithTextEndAtVisibleEdge(orientation: EditorSettings.Orientation) async throws {
         let editor = try await makeEditor(
@@ -107,10 +129,28 @@ struct DocumentLayoutTests {
         return band.offsetBy(dx: origin.x, dy: origin.y)
     }
 
+    /// 見えている範囲の左上から測った、文字の帯
+    private func visibleFrame(of range: NSRange, in editor: EditorWindowController) throws -> NSRect {
+        let layoutManager = editor.layoutManager
+        let textRange = try #require(layoutManager.textRange(for: range))
+        var frame: NSRect?
+        layoutManager.enumerateTextSegments(in: textRange, type: .standard) { _, segment, _, _ in
+            frame = segment
+            return false
+        }
+        let origin = editor.textView.textContainerOrigin
+        return try visible(#require(frame).offsetBy(dx: origin.x, dy: origin.y), in: editor)
+    }
+
     /// 見えている範囲の左上から測った、最初か最後の行の帯
     private func visibleBand(of editor: EditorWindowController, first: Bool) throws -> NSRect {
+        try visible(band(of: editor, first: first), in: editor)
+    }
+
+    /// テキストビューの座標を、見えている範囲の左上から測った座標に変える
+    private func visible(_ rect: NSRect, in editor: EditorWindowController) -> NSRect {
         let clipView = editor.scrollView.contentView
-        let visible = try clipView.convert(band(of: editor, first: first), from: editor.textView)
-        return visible.offsetBy(dx: -clipView.bounds.minX, dy: -clipView.bounds.minY)
+        let converted = clipView.convert(rect, from: editor.textView)
+        return converted.offsetBy(dx: -clipView.bounds.minX, dy: -clipView.bounds.minY)
     }
 }

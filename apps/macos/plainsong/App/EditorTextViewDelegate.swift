@@ -9,6 +9,10 @@ extension EditorWindowController: NSTextViewDelegate {
         markdownHighlighter.plainAttributes(typesetter.plainAttributes(attributes))
     }
 
+    func textDidChange(_: Notification) {
+        documentLayout.layoutViewport()
+    }
+
     /// NSTextViewは、改行キーでいつも\nを入れる
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard lineEnding != .lf,
