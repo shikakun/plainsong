@@ -12,6 +12,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     let markdownHighlighter: MarkdownHighlighter
     let typesetter: JapaneseTypesetter
     private var selectionObservation: (any NSObjectProtocol)?
+    var documentLayoutTask: Task<Void, Never>?
     /// ツールバーを含む高さ
     private var titlebarHeight: CGFloat = 0
     private var titlebarObservation: NSKeyValueObservation?
@@ -50,7 +51,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         typesetter = JapaneseTypesetter(textView: textView)
         standardSelectedTextAttributes = textView.selectedTextAttributes
         super.init(window: editorWindow)
-        markdownHighlighter.didProcessEdits = { [weak typesetter] range in typesetter?.typeset(range) }
+        markdownHighlighter.didProcessEdits = { [weak self] range in self?.didProcessEdits(range) }
         editorWindow.delegate = self
         editorWindow.titleVisibility = .hidden
         editorWindow.titlebarAppearsTransparent = true
@@ -445,6 +446,7 @@ extension EditorWindowController {
         manuscriptGridView?.needsDisplay = true
         ruledLinesView?.needsDisplay = true
         scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: statusBarHeight, right: 0)
+        setNeedsDocumentLayout()
     }
 
     /// クリップビューは余白を変えてもスクロールの位置を保つので、文書の先頭か末尾を見ているときは、変えた余白が見えるよう端に合わせ直す

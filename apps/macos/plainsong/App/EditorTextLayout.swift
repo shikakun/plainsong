@@ -180,6 +180,33 @@ extension EditorWindowController {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         return (textView, layoutManager)
     }
+
+    /// TextKit 2は見えている範囲しか組まず、残りの高さを見積もる。見積もりのままだと、スクロールするたびに文書の長さが変わり、組み直したときに見ている行がずれる
+    /// 一度組めば、編集しても組み直すのは編集した段落だけなので、組み方が変わったときと、組版の属性を見えている範囲の外まで付け直したときに文書全体を組む
+    func setNeedsDocumentLayout() {
+        documentLayoutTask = documentLayoutTask ?? Task { [weak self] in
+            self?.layoutDocument()
+        }
+    }
+
+    func didProcessEdits(_ range: NSRange) {
+        typesetter.typeset(range)
+        // 打鍵で付け直す段落は見えている範囲にあり、NSTextViewが組む
+        let viewport = layoutManager.textViewportLayoutController.viewportRange
+        guard let viewport, let typeset = layoutManager.textRange(for: range), viewport.contains(typeset) else {
+            setNeedsDocumentLayout()
+            return
+        }
+    }
+
+    /// 本文を変えると組版の属性を付け直してレイアウトが無効になるので、付け直すまで待つ
+    /// ウィンドウの大きさを変えているあいだは行の長さが変わり続けるので、`windowDidEndLiveResize(_:)`で組む
+    private func layoutDocument() {
+        documentLayoutTask = nil
+        guard !markdownHighlighter.hasPendingEdits, window?.inLiveResize != true else { return }
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        layoutManager.textViewportLayoutController.layoutViewport()
+    }
 }
 
 extension NSTextView {
