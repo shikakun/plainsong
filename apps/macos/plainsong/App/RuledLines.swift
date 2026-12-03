@@ -65,7 +65,8 @@ final class RuledLinesView: GuideLineView {
         var reachesEnd = true
         layoutManager.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
-            for line in fragment.textLineFragments {
+            // 文書が改行で終わると、TextKit 2は最後に空の行を足すが、カーソルがその行にないと既定のフォントで組み、位置がずれるので、読まずに行送りで罫線を続ける
+            for line in fragment.textLineFragments where line.characterRange.length > 0 {
                 middles.append(layoutManager.textMiddle(
                     of: line,
                     in: line.typographicBounds.offsetBy(dx: frame.minX, dy: frame.minY)

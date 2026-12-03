@@ -70,6 +70,19 @@ struct RuledLinesTests {
     }
 
     @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
+    func spacesRulesEvenlyWhileCaretIsAwayFromTheEnd(orientation: EditorSettings.Orientation) async throws {
+        let editor = await makeEditor("あいう\n\n", orientation: orientation)
+        editor.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.layoutManager.invalidateLayout(for: editor.layoutManager.documentRange)
+        let view = try #require(rulesView(of: editor))
+        let rules = view.rulePositions(in: 0 ... view.linePitch * 6)
+        try #require(rules.count > 3)
+        for (rule, next) in zip(rules, rules.dropFirst()) {
+            #expect(abs(next - rule - view.linePitch) <= 1)
+        }
+    }
+
+    @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
     func findsRulesInAScrolledRange(orientation: EditorSettings.Orientation) async throws {
         let text = (0 ..< 300).map { "\($0)" }.joined(separator: "\n")
         let editor = await makeEditor(text, orientation: orientation)
