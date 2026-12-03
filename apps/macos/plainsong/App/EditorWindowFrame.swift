@@ -17,7 +17,7 @@ extension EditorWindowController {
 
     func windowDidEndLiveResize(_: Notification) {
         saveFrame()
-        setNeedsDocumentLayout()
+        documentLayout.setNeedsLayout()
     }
 
     func windowWillClose(_: Notification) {

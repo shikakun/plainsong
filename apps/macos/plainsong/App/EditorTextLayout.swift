@@ -181,30 +181,30 @@ extension EditorWindowController {
         return (textView, layoutManager)
     }
 
-    /// TextKit 2は見えている範囲だけを組み、残りの高さは見積もりで済ませる。見積もりのままでは、スクロールするたびに文書の長さが変わり、組み直したときに見ている行もずれてしまう
-    /// 一度組んでおけば、あとは編集した段落しか組み直さない
-    func setNeedsDocumentLayout() {
-        documentLayoutTask = documentLayoutTask ?? Task { [weak self] in
-            self?.layoutDocument()
-        }
-    }
-
+    /// 見えている範囲の編集は打鍵なので、手を止めてから組む。見えている範囲はNSTextViewが組む
     func didProcessEdits(_ range: NSRange) {
         typesetter.typeset(range)
-        // 打鍵で付け直すのは見えている段落なので、組むのはNSTextViewに任せる
         let viewport = layoutManager.textViewportLayoutController.viewportRange
-        guard let viewport, let typeset = layoutManager.textRange(for: range), viewport.contains(typeset) else {
-            setNeedsDocumentLayout()
-            return
-        }
+        let isTyping = layoutManager.textRange(for: range).map { viewport?.contains($0) == true } ?? false
+        documentLayout.setNeedsLayout(from: range.location, after: isTyping ? DocumentLayout.typingDelay : .zero)
     }
 
-    /// 本文を変えると、組版の属性を付け直すときにレイアウトが無効になるので、付け直し終わるまで待つ
-    private func layoutDocument() {
-        documentLayoutTask = nil
-        guard !markdownHighlighter.hasPendingEdits, window?.inLiveResize != true else { return }
-        layoutManager.ensureLayout(for: layoutManager.documentRange)
-        layoutManager.textViewportLayoutController.layoutViewport()
+    /// NSTextViewは選択範囲を表示領域の中央までスクロールすることがある。末尾の余白に入ると、短い文書でも先頭が隠れるので、本文の末尾が見える位置で止める
+    func scrollSelectionToVisible() {
+        textView.scrollRangeToVisible(textView.selectedRange())
+        let clipView = scrollView.contentView
+        let insets = clipView.contentInsets
+        var bounds = clipView.bounds
+        if textView.layoutOrientation == .vertical {
+            bounds.origin.x = max(bounds.origin.x, textView.endSpace - insets.left)
+        } else {
+            let textEnd = textView.frame.height - textView.endSpace
+            bounds.origin.y = min(bounds.origin.y, textEnd + insets.bottom - bounds.height)
+        }
+        let origin = clipView.constrainBoundsRect(bounds).origin
+        guard origin != clipView.bounds.origin else { return }
+        clipView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(clipView)
     }
 }
 

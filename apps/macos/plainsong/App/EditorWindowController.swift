@@ -12,7 +12,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     let markdownHighlighter: MarkdownHighlighter
     let typesetter: JapaneseTypesetter
     private var selectionObservation: (any NSObjectProtocol)?
-    var documentLayoutTask: Task<Void, Never>?
+    private(set) lazy var documentLayout = DocumentLayout(textView: textView, markdownHighlighter: markdownHighlighter)
     /// ツールバーを含む高さ
     private var titlebarHeight: CGFloat = 0
     private var titlebarObservation: NSKeyValueObservation?
@@ -86,7 +86,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         textView.string = text
         editorWindow.contentView = container
         editorWindow.makeFirstResponder(textView)
-        textView.scrollRangeToVisible(textView.selectedRange())
+        scrollSelectionToVisible()
         // 全画面のあいだにツールバーを出し入れしたときは、全画面から戻ったときに測り直す
         // ウィンドウの大きさが変わるのはメインスレッドだけなので、通知もメインスレッドで届く
         titlebarObservation = editorWindow.observe(\.contentLayoutRect) { [weak self] _, _ in
@@ -192,7 +192,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         applyToolbar(of: settings)
         applyStatusBar(of: settings)
         updateInsets()
-        textView.scrollRangeToVisible(textView.selectedRange())
+        scrollSelectionToVisible()
     }
 
     /// 本文全体を1回の編集で書き換える
@@ -254,6 +254,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             isVertical: settings.orientation == .vertical,
             manuscriptFont: settings.showsManuscriptGuide ? settings.bodyFont : nil
         )
+        documentLayout.setNeedsLayout()
     }
 
     private func applyWhitespace(of settings: EditorSettings) {
@@ -333,7 +334,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         ])
         return statusBar
     }
+}
 
+extension EditorWindowController {
     private static func configure(_ textView: NSTextView) {
         textView.isRichText = false
         textView.importsGraphics = false
@@ -354,9 +357,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         textView.inlinePredictionType = .no
         textView.writingToolsBehavior = .none
     }
-}
 
-extension EditorWindowController {
     private func applyLineNumbers(of settings: EditorSettings) {
         if settings.showsLineNumbers, lineNumberView == nil {
             let lineNumberView = LineNumberView(textView: textView)
@@ -450,7 +451,7 @@ extension EditorWindowController {
         setContentInsets(clipInsets)
         manuscriptGridView?.needsDisplay = true
         ruledLinesView?.needsDisplay = true
-        setNeedsDocumentLayout()
+        documentLayout.setNeedsLayout()
     }
 
     /// クリップビューは余白を変えてもスクロールの位置を保つので、文書の先頭か末尾を見ているときは、変えた余白が見えるよう端に合わせ直す
