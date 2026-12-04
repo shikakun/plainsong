@@ -167,34 +167,134 @@ extension EditorWindowController {
     }
 
     /// scrollableTextView()ではレイアウトマネージャーを差し替えられないので、同じ構成を自分で組む
-    static func makeTextView() -> (NSTextView, LineHeightSegmentLayoutManager) {
+    static func makeTextView() -> (EditorTextView, LineHeightSegmentLayoutManager) {
         let layoutManager = LineHeightSegmentLayoutManager()
         let contentStorage = TrailingNewlineContentStorage()
         contentStorage.addTextLayoutManager(layoutManager)
         contentStorage.delegate = ParagraphIndentRules.shared
         let container = EditorTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         layoutManager.textContainer = container
-        let textView = NSTextView(frame: .zero, textContainer: container)
+        let textView = EditorTextView(frame: .zero, textContainer: container)
         textView.autoresizingMask = [.width, .height]
         textView.isVerticallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         return (textView, layoutManager)
     }
+
+    /// 見えている範囲の編集は打鍵なので、手を止めてから組む。見えている範囲はNSTextViewが組む
+    func didProcessEdits(_ range: NSRange) {
+        typesetter.typeset(range)
+        let viewport = layoutManager.textViewportLayoutController.viewportRange
+        let isTyping = layoutManager.textRange(for: range).map { viewport?.contains($0) == true } ?? false
+        documentLayout.setNeedsLayout(from: range.location, after: isTyping ? DocumentLayout.typingDelay : .zero)
+    }
+
+    /// 開いたときや組み方を変えたときは、まだ文書全体を組んでおらず、カーソルの位置を見積もりでしか測れないので、NSTextViewの既定どおり中央までスクロールする
+    /// 末尾の余白に入ると、短い文書でも先頭が隠れるので、本文の末尾が見える位置で止める
+    func scrollSelectionToVisible() {
+        textView.scrollRangeToCenterIfNeeded(textView.selectedRange())
+        let clipView = scrollView.contentView
+        let insets = clipView.contentInsets
+        var bounds = clipView.bounds
+        if textView.layoutOrientation == .vertical {
+            bounds.origin.x = max(bounds.origin.x, textView.endSpace - insets.left)
+        } else {
+            let textEnd = textView.frame.height - textView.endSpace
+            bounds.origin.y = min(bounds.origin.y, textEnd + insets.bottom - bounds.height)
+        }
+        let origin = clipView.constrainBoundsRect(bounds).origin
+        guard origin != clipView.bounds.origin else { return }
+        clipView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(clipView)
+    }
 }
 
-extension NSTextView {
+/// 縦書きでは座標系ごと回転するため、テキストビューの中では横書きと同じように、行はy方向に進む
+final class EditorTextView: NSTextView {
+    private(set) var endSpace: CGFloat = 0
+
+    /// NSTextViewは、カーソルが見えている範囲の外に出ると中央までスクロールするので、書いている行が大きく動いて見失いやすい。打鍵や矢印キーで少し出ただけなら、端に見えるところまでだけスクロールする
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard range.length == 0, let caret = insertionPointFrame(at: range.location),
+              let clipView = enclosingScrollView?.contentView
+        else { return super.scrollRangeToVisible(range) }
+        let target = clipView.convert(caret, from: self)
+        let insets = clipView.contentInsets
+        let visible = NSRect(
+            x: clipView.bounds.minX + insets.left,
+            y: clipView.bounds.minY + insets.top,
+            width: clipView.bounds.width - insets.left - insets.right,
+            height: clipView.bounds.height - insets.top - insets.bottom
+        )
+        let dx = Self.overflow(from: target.minX, to: target.maxX, beyond: visible.minX, and: visible.maxX)
+        let dy = Self.overflow(from: target.minY, to: target.maxY, beyond: visible.minY, and: visible.maxY)
+        guard abs(dx) <= visible.width, abs(dy) <= visible.height else {
+            return super.scrollRangeToVisible(range)
+        }
+        let origin = clipView.constrainBoundsRect(clipView.bounds.offsetBy(dx: dx, dy: dy)).origin
+        guard origin != clipView.bounds.origin else { return }
+        clipView.scroll(to: origin)
+        enclosingScrollView?.reflectScrolledClipView(clipView)
+    }
+
+    func scrollRangeToCenterIfNeeded(_ range: NSRange) {
+        super.scrollRangeToVisible(range)
+    }
+
+    /// カーソルの位置だけを組むと、TextKit 2は前の段落からの位置を見積もりで決めてずれるので、見えている範囲から組む
+    private func insertionPointFrame(at location: Int) -> NSRect? {
+        guard let layoutManager = textLayoutManager,
+              let range = layoutManager.textRange(for: NSRange(location: location, length: 0))
+        else { return nil }
+        if let viewport = layoutManager.textViewportLayoutController.viewportRange {
+            layoutManager.ensureLayout(for: viewport)
+        }
+        layoutManager.ensureLayout(for: range)
+        var frame: NSRect?
+        layoutManager.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) { _, rect, _, _ in
+            frame = rect
+            return false
+        }
+        return frame?.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    }
+
+    private static func overflow(
+        from start: CGFloat,
+        to end: CGFloat,
+        beyond lower: CGFloat,
+        and upper: CGFloat
+    ) -> CGFloat {
+        if end > upper {
+            return end - upper
+        }
+        if start < lower {
+            return start - lower
+        }
+        return 0
+    }
+
+    /// textContainerInsetは文書の先頭と末尾に同じ余白を空けるので、半分ずつ両側に足したうえで原点を先頭の側へ戻し、末尾にまとめる
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x, y: origin.y - endSpace / 2)
+    }
+
     /// textContainerInsetは行頭と行末に同じ幅しか空けられないので、行末の余白は行の長さで決める
     /// 縦書きでもテキストコンテナの幅が行の長さになるので、clipLengthには行に使える高さを渡す
     /// ウィンドウの大きさを変えているあいだは何度も呼ばれるので、変わったときだけ渡す
-    func setLineInsets(leading: CGFloat, trailing: CGFloat, clipLength: CGFloat) {
+    func setInsets(leading: CGFloat, trailing: CGFloat, clipLength: CGFloat, endSpace: CGFloat) {
         guard let textContainer = textContainer as? EditorTextContainer else { return }
         textContainer.lineLength = max(clipLength - leading - trailing, 0)
-        let inset = NSSize(width: leading, height: LineHeightSegmentLayoutManager.bandOverhang)
-        if textContainerInset != inset {
-            textContainerInset = inset
-        }
+        // NSTextViewは原点を整数に丸めるので、半分の量に端数があると本文の位置がずれる
+        let half = (endSpace / 2).rounded(.down)
+        let inset = NSSize(width: leading, height: LineHeightSegmentLayoutManager.bandOverhang + half)
+        guard textContainerInset != inset else { return }
+        self.endSpace = half * 2
+        textContainerInset = inset
     }
+}
 
+extension NSTextView {
     var nonEmptySelectedRanges: [NSRange] {
         selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
     }

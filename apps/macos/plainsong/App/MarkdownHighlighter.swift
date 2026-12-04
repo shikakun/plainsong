@@ -49,6 +49,10 @@ final class MarkdownHighlighter {
     private var editingObservation: (any NSObjectProtocol)?
     var didProcessEdits: ((NSRange) -> Void)?
 
+    var hasPendingEdits: Bool {
+        pendingRange != nil
+    }
+
     init(textView: NSTextView) {
         self.textView = textView
         // 本文はメインスレッドでしか変えないので、通知もメインスレッドで届く

@@ -42,6 +42,15 @@ extension EditorSettings {
         return usesReadableWidth ? min(Int(readableWidth.ems(in: orientation)), fitting) : fitting
     }
 
+    /// 文書の最後の行には行間が付かないので、行送りではなく行の高さを引く
+    func endSpace(clipSize: CGSize, clipInsets: NSEdgeInsets) -> CGFloat {
+        let visibleLength = orientation == .vertical
+            ? clipSize.width - clipInsets.left - clipInsets.right
+            : clipSize.height - clipInsets.top - clipInsets.bottom
+        let lineHeight = EditorWindowController.lineHeight(of: self)
+        return max(visibleLength - lineHeight - LineHeightSegmentLayoutManager.bandOverhang * 2, 0)
+    }
+
     /// 原稿用紙のマス数がウィンドウで決まるあいだ、行末の余白はマスに満たない端数で増減する。広げると、幅を変えるたびに本文とマス目が揺れる
     func crossInsetExpansion(clipLength: CGFloat, minimumLeading: CGFloat, minimumTrailing: CGFloat) -> CGFloat {
         if showsManuscriptGuide {
