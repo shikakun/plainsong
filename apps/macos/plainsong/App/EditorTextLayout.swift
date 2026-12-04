@@ -189,9 +189,10 @@ extension EditorWindowController {
         documentLayout.setNeedsLayout(from: range.location, after: isTyping ? DocumentLayout.typingDelay : .zero)
     }
 
-    /// NSTextViewは選択範囲を表示領域の中央までスクロールすることがある。末尾の余白に入ると、短い文書でも先頭が隠れるので、本文の末尾が見える位置で止める
+    /// 開いたときや組み方を変えたときは、まだ文書全体を組んでおらず、カーソルの位置を見積もりでしか測れないので、NSTextViewの既定どおり中央までスクロールする
+    /// 末尾の余白に入ると、短い文書でも先頭が隠れるので、本文の末尾が見える位置で止める
     func scrollSelectionToVisible() {
-        textView.scrollRangeToVisible(textView.selectedRange())
+        textView.scrollRangeToCenterIfNeeded(textView.selectedRange())
         let clipView = scrollView.contentView
         let insets = clipView.contentInsets
         var bounds = clipView.bounds
@@ -211,6 +212,66 @@ extension EditorWindowController {
 /// 縦書きでは座標系ごと回転するため、テキストビューの中では横書きと同じように、行はy方向に進む
 final class EditorTextView: NSTextView {
     private(set) var endSpace: CGFloat = 0
+
+    /// NSTextViewは、カーソルが見えている範囲の外に出ると中央までスクロールするので、書いている行が大きく動いて見失いやすい。打鍵や矢印キーで少し出ただけなら、端に見えるところまでだけスクロールする
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard range.length == 0, let caret = insertionPointFrame(at: range.location),
+              let clipView = enclosingScrollView?.contentView
+        else { return super.scrollRangeToVisible(range) }
+        let target = clipView.convert(caret, from: self)
+        let insets = clipView.contentInsets
+        let visible = NSRect(
+            x: clipView.bounds.minX + insets.left,
+            y: clipView.bounds.minY + insets.top,
+            width: clipView.bounds.width - insets.left - insets.right,
+            height: clipView.bounds.height - insets.top - insets.bottom
+        )
+        let dx = Self.overflow(from: target.minX, to: target.maxX, beyond: visible.minX, and: visible.maxX)
+        let dy = Self.overflow(from: target.minY, to: target.maxY, beyond: visible.minY, and: visible.maxY)
+        guard abs(dx) <= visible.width, abs(dy) <= visible.height else {
+            return super.scrollRangeToVisible(range)
+        }
+        let origin = clipView.constrainBoundsRect(clipView.bounds.offsetBy(dx: dx, dy: dy)).origin
+        guard origin != clipView.bounds.origin else { return }
+        clipView.scroll(to: origin)
+        enclosingScrollView?.reflectScrolledClipView(clipView)
+    }
+
+    func scrollRangeToCenterIfNeeded(_ range: NSRange) {
+        super.scrollRangeToVisible(range)
+    }
+
+    /// カーソルの位置だけを組むと、TextKit 2は前の段落からの位置を見積もりで決めてずれるので、見えている範囲から組む
+    private func insertionPointFrame(at location: Int) -> NSRect? {
+        guard let layoutManager = textLayoutManager,
+              let range = layoutManager.textRange(for: NSRange(location: location, length: 0))
+        else { return nil }
+        if let viewport = layoutManager.textViewportLayoutController.viewportRange {
+            layoutManager.ensureLayout(for: viewport)
+        }
+        layoutManager.ensureLayout(for: range)
+        var frame: NSRect?
+        layoutManager.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) { _, rect, _, _ in
+            frame = rect
+            return false
+        }
+        return frame?.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    }
+
+    private static func overflow(
+        from start: CGFloat,
+        to end: CGFloat,
+        beyond lower: CGFloat,
+        and upper: CGFloat
+    ) -> CGFloat {
+        if end > upper {
+            return end - upper
+        }
+        if start < lower {
+            return start - lower
+        }
+        return 0
+    }
 
     /// textContainerInsetは文書の先頭と末尾に同じ余白を空けるので、半分ずつ両側に足したうえで原点を先頭の側へ戻し、末尾にまとめる
     override var textContainerOrigin: NSPoint {

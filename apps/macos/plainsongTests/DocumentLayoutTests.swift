@@ -6,6 +6,9 @@ import Testing
 struct DocumentLayoutTests {
     /// 段落の長さがそろっていると、見積もりが実際の高さと一致し、不具合があっても気づけない
     private static let unevenText = (0 ..< 200).map { String(repeating: "あいうえお、", count: $0 % 40) + "\n" }.joined()
+    private static let middleParagraph = (0 ..< 100).reduce(0) { location, _ in
+        NSMaxRange((unevenText as NSString).lineRange(for: NSRange(location: location, length: 0)))
+    }
 
     private func makeEditor(
         _ text: String,
@@ -57,15 +60,10 @@ struct DocumentLayoutTests {
     @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
     func keepsPrecedingLinesWhileInsertingNewlines(orientation: EditorSettings.Orientation) async throws {
         let editor = try await makeEditor(Self.unevenText, orientation: orientation)
-        let text = Self.unevenText as NSString
-        var paragraph = 0
-        for _ in 0 ..< 100 {
-            paragraph = NSMaxRange(text.lineRange(for: NSRange(location: paragraph, length: 0)))
-        }
-        editor.textView.setSelectedRange(NSRange(location: paragraph, length: 0))
+        editor.textView.setSelectedRange(NSRange(location: Self.middleParagraph, length: 0))
         editor.textView.scrollRangeToVisible(editor.textView.selectedRange())
         editor.layoutManager.textViewportLayoutController.layoutViewport()
-        let preceding = NSRange(location: paragraph - 2, length: 1)
+        let preceding = NSRange(location: Self.middleParagraph - 2, length: 1)
         let before = try visibleFrame(of: preceding, in: editor)
         for _ in 0 ..< 3 {
             editor.textView.insertNewline(nil)
@@ -75,6 +73,40 @@ struct DocumentLayoutTests {
         #expect(try visibleFrame(of: preceding, in: editor) == before)
         try await waitForLayout(of: editor)
         #expect(try visibleFrame(of: preceding, in: editor) == before)
+    }
+
+    @Test(arguments: [
+        (EditorSettings.Orientation.horizontal, #selector(NSResponder.insertNewline(_:))),
+        (.vertical, #selector(NSResponder.insertNewline(_:))),
+        (.horizontal, #selector(NSResponder.moveDown(_:))),
+    ])
+    func keepsInsertionPointAtVisibleEdge(orientation: EditorSettings.Orientation, command: Selector) async throws {
+        let editor = try await makeEditor(Self.unevenText, orientation: orientation)
+        editor.textView.setSelectedRange(NSRange(location: Self.middleParagraph, length: 0))
+        editor.textView.scrollRangeToVisible(editor.textView.selectedRange())
+        let clipView = editor.scrollView.contentView
+        let insets = clipView.contentInsets
+        func distanceFromEdge() throws -> CGFloat {
+            let caret = try visibleFrame(of: editor.textView.selectedRange(), in: editor)
+            return orientation == .vertical
+                ? caret.minX - insets.left
+                : clipView.bounds.height - insets.bottom - caret.maxY
+        }
+        var bounds = clipView.bounds
+        let distance = try distanceFromEdge()
+        if orientation == .vertical {
+            bounds.origin.x += distance
+        } else {
+            bounds.origin.y -= distance
+        }
+        clipView.scroll(to: bounds.origin)
+        editor.layoutManager.textViewportLayoutController.layoutViewport()
+        try #require(abs(distanceFromEdge()) <= 1)
+        for _ in 0 ..< 3 {
+            editor.textView.doCommand(by: command)
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(try abs(distanceFromEdge()) <= 1)
+        }
     }
 
     @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])

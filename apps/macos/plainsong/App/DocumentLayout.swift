@@ -49,14 +49,6 @@ final class DocumentLayout {
         releaseLength()
     }
 
-    /// 編集のあと、NSTextViewは見えている範囲を組み直す前に、カーソルが見えるようスクロールする。カーソルの位置を見積もりで測ると、文書の先頭のほうへ飛ぶので、先に組んでおく
-    func layoutViewport() {
-        guard let layoutManager = textView.textLayoutManager,
-              let viewport = layoutManager.textViewportLayoutController.viewportRange
-        else { return }
-        layoutManager.ensureLayout(for: viewport)
-    }
-
     /// 組み終えるまで、文書を見積もりで短くしない。縦書きでも、minSizeの高さが文書の長さになる
     private func holdLength() {
         let length = textView.layoutOrientation == .vertical ? textView.frame.width : textView.frame.height
