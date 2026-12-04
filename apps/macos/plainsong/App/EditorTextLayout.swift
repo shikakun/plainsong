@@ -15,6 +15,9 @@ final class EditorClipView: NSClipView {
 
 /// 最後の段落を消して空の行が残ると、TextKit 2はその行に行間を足さずに組むので、組み直させる
 final nonisolated class TrailingNewlineContentStorage: NSTextContentStorage {
+    /// テキストコンテナは、段落を測った結果をこれが変わるまで使い回す
+    private(set) var editCount = 0
+
     override func processEditing(
         for textStorage: NSTextStorage,
         edited editMask: NSTextStorageEditActions,
@@ -22,6 +25,7 @@ final nonisolated class TrailingNewlineContentStorage: NSTextContentStorage {
         changeInLength delta: Int,
         invalidatedRange invalidatedCharRange: NSRange
     ) {
+        editCount += 1
         super.processEditing(
             for: textStorage,
             edited: editMask,

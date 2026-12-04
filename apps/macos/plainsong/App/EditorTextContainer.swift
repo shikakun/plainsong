@@ -5,6 +5,25 @@ import AppKit
 final nonisolated class EditorTextContainer: NSTextContainer {
     private static let hangingEms: CGFloat = 1.25
 
+    private struct Measurement {
+        let range: NSRange
+        let editCount: Int?
+        let orientation: NSLayoutManager.TextLayoutOrientation
+        let typesetter: CTTypesetter
+        let text: NSString
+
+        /// 編集を数えられないコンテンツストレージでは、使い回さない
+        func isCurrent(
+            for range: NSRange,
+            editCount: Int?,
+            orientation: NSLayoutManager.TextLayoutOrientation
+        ) -> Bool {
+            editCount != nil && self.editCount == editCount && self.range == range && self.orientation == orientation
+        }
+    }
+
+    private var measurement: Measurement?
+
     /// 原稿用紙では、行の字数を`ManuscriptPaper`で決める
     var paper: ManuscriptPaper?
 
@@ -61,50 +80,66 @@ final nonisolated class EditorTextContainer: NSTextContainer {
     }
 
     /// 行に入るだけの字を入れ、あふれた字をぶら下げられるなら、その字まで入る幅を返す
-    /// TextKitが行を組むたびに呼ぶので、行が決まるだけの字しか測らない
     private func hangingWidth(ofLineAt location: Int, in storage: NSTextStorage, width: CGFloat) -> CGFloat? {
         let string = storage.mutableString
         guard location < string.length else { return nil }
-        let indent = indent(ofLineAt: location, in: storage)
-        var length = 256
-        while true {
-            let end = min(location + length, string.length)
-            let contentsEnd = (location ..< end).first { LineBreakRules.isLineBreak(string.character(at: $0)) } ?? end
-            let contents = NSRange(location: location, length: contentsEnd - location)
-            let line = measurable(storage.attributedSubstring(from: contents))
-            let typesetter = CTTypesetterCreateWithAttributedString(line)
-            let fitting = CTTypesetterSuggestClusterBreakWithOffset(
-                typesetter,
-                0,
-                Double(width - indent),
-                Double(indent)
-            )
-            // 次の字とその次の字まで見れば、ぶら下げられるかが決まる
-            if contentsEnd == end, end < string.length, fitting + 2 >= line.length {
-                length *= 2
-                continue
-            }
-            guard fitting > 0, fitting < line.length else { return nil }
-            let text = line.string as NSString
-            let hanging = text.rangeOfComposedCharacterSequence(at: fitting)
-            let next = NSMaxRange(hanging) < text.length ? Unicode.Scalar(text.character(at: NSMaxRange(hanging))) : nil
-            guard LineBreakRules.canHang(Unicode.Scalar(text.character(at: fitting)), before: next) else { return nil }
-            let hung = CTTypesetterCreateLineWithOffset(
-                typesetter,
-                CFRange(location: 0, length: NSMaxRange(hanging)),
-                Double(indent)
-            )
-            // 丸め誤差でぶら下げた字が次の行に送られないよう、次の字が入らない範囲で余裕を持たせる
-            return indent + CGFloat(CTLineGetTypographicBounds(hung, nil, nil, nil)) + 0.5
+        var paragraphStart = 0
+        var contentsEnd = 0
+        string.getLineStart(
+            &paragraphStart,
+            end: nil,
+            contentsEnd: &contentsEnd,
+            for: NSRange(location: location, length: 0)
+        )
+        let canHang = (location ..< contentsEnd).contains {
+            LineBreakRules.canHang(Unicode.Scalar(string.character(at: $0)), before: nil)
         }
+        guard canHang else { return nil }
+        let indent = indent(ofLineAt: location, in: storage)
+        let measurement = measurement(of: NSRange(paragraphStart ..< contentsEnd), in: storage)
+        let typesetter = measurement.typesetter
+        let text = measurement.text
+        let start = location - measurement.range.location
+        let fitting = CTTypesetterSuggestClusterBreakWithOffset(
+            typesetter,
+            start,
+            Double(width - indent),
+            Double(indent)
+        )
+        let end = start + fitting
+        guard fitting > 0, end < text.length else { return nil }
+        let hanging = text.rangeOfComposedCharacterSequence(at: end)
+        let next = NSMaxRange(hanging) < text.length ? Unicode.Scalar(text.character(at: NSMaxRange(hanging))) : nil
+        guard LineBreakRules.canHang(Unicode.Scalar(text.character(at: end)), before: next) else { return nil }
+        let hung = CTTypesetterCreateLineWithOffset(
+            typesetter,
+            CFRange(location: start, length: NSMaxRange(hanging) - start),
+            Double(indent)
+        )
+        // 丸め誤差でぶら下げた字が次の行に送られないよう、次の字が入らない範囲で余裕を持たせる
+        return indent + CGFloat(CTLineGetTypographicBounds(hung, nil, nil, nil)) + 0.5
     }
 
-    /// 縦書きのTextKitは縦の字形で組み、句読点などの字送りが横書きと変わるので、測るときも縦の字形にする
-    private func measurable(_ line: NSAttributedString) -> NSAttributedString {
-        guard layoutOrientation == .vertical else { return line }
-        let vertical = NSMutableAttributedString(attributedString: line)
-        vertical.addAttribute(.verticalGlyphForm, value: 1, range: NSRange(location: 0, length: vertical.length))
-        return vertical
+    /// `CTTypesetter`は作るたびに代替フォントを探し、組版の時間の半分ほどを占めるので、行ごとに作らず改行までの段落ごとに作って使い回す
+    private func measurement(of range: NSRange, in storage: NSTextStorage) -> Measurement {
+        let editCount = (textLayoutManager?.textContentManager as? TrailingNewlineContentStorage)?.editCount
+        if let measurement, measurement.isCurrent(for: range, editCount: editCount, orientation: layoutOrientation) {
+            return measurement
+        }
+        let paragraph = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
+        // 縦書きのTextKitは縦の字形で組み、句読点などの字送りが横書きと変わるので、測るときも縦の字形にする
+        if layoutOrientation == .vertical {
+            paragraph.addAttribute(.verticalGlyphForm, value: 1, range: NSRange(location: 0, length: paragraph.length))
+        }
+        let measurement = Measurement(
+            range: range,
+            editCount: editCount,
+            orientation: layoutOrientation,
+            typesetter: CTTypesetterCreateWithAttributedString(paragraph),
+            text: paragraph.string as NSString
+        )
+        self.measurement = measurement
+        return measurement
     }
 
     /// 1行目の字下げは、`ParagraphIndentRules`が段落によって外す
