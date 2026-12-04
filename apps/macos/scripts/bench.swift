@@ -58,7 +58,6 @@ let baseSettings: [String: String] = {
     ]
 }()
 
-/// 見出し、会話、半角英数、Markdownの記法を含む、10万字ほどの文章
 let restoredText: String = {
     var text = ""
     var section = 1
@@ -241,7 +240,6 @@ func setAXValue(_ element: AXUIElement, _ attribute: String, _ type: AXValueType
     AXUIElementSetAttributeValue(element, attribute as CFString, axValue)
 }
 
-/// 入力がすべて届いたかを確かめるため、本文の文字数を読む
 func characterCount(_ element: AXUIElement) -> Int {
     var count: CFTypeRef?
     AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &count)
@@ -265,7 +263,6 @@ func type(_ text: String, to pid: pid_t) {
     }
 }
 
-/// 入力中の打鍵と、手を止めてから組み直しやジャーナルの書き出しが終わるまでを分けて計る
 func typingCost(_ pid: pid_t) -> TypingResult {
     _ = waitUntilIdle(pid)
     let before = cpuMs(pid)

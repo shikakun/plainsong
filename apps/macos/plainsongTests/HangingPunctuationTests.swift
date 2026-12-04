@@ -62,6 +62,7 @@ struct HangingPunctuationTests {
 
     @Test
     func remeasuresParagraphAfterEditKeepsItsLength() async {
+        // 末尾の。がないと編集の前に段落を測らず、使い回す計測が残らない
         let editor = await makeEditor(String(repeating: "あ", count: 20) + "いう。", orientation: .horizontal) {
             $0.indentsParagraphs = true
             $0.paragraphIndent = .fullWidth
