@@ -60,6 +60,19 @@ struct HangingPunctuationTests {
         #expect(lineLengths(in: editor) == [19, 4])
     }
 
+    @Test
+    func remeasuresParagraphAfterEditKeepsItsLength() async {
+        // 末尾の。がないと編集の前に段落を測らず、使い回す計測が残らない
+        let editor = await makeEditor(String(repeating: "あ", count: 20) + "いう。", orientation: .horizontal) {
+            $0.indentsParagraphs = true
+            $0.paragraphIndent = .fullWidth
+        }
+        #expect(lineLengths(in: editor) == [19, 4])
+
+        editor.textStorage?.replaceCharacters(in: NSRange(location: 19, length: 1), with: "。")
+        #expect(lineLengths(in: editor) == [20, 3])
+    }
+
     @Test(arguments: [EditorSettings.Orientation.horizontal, .vertical])
     func selectsTheHungStopWithoutStretchingOtherLines(orientation: EditorSettings.Orientation) async throws {
         let text = String(repeating: "あ", count: 20) + "。" + String(repeating: "い", count: 20) + "うえ"
