@@ -82,8 +82,13 @@ final nonisolated class LineHeightSegmentLayoutManager: NSTextLayoutManager {
             ? (textContainer as? EditorTextContainer)?.lineLength
             : nil
         let glyphs = lineLength == nil ? [] : glyphFrames(in: textRange, options: options)
-        super.enumerateTextSegments(in: textRange, type: type, options: options) { range, frame, baseline, container in
-            let position = baselinePosition(of: frame) ?? frame.minY + baseline
+        let segmentOptions = options.subtracting(.rangeNotRequired)
+        super.enumerateTextSegments(
+            in: textRange,
+            type: type,
+            options: segmentOptions
+        ) { range, frame, baseline, container in
+            let position = baselinePosition(of: frame, near: range?.location) ?? frame.minY + baseline
             let middle = position - (container.layoutOrientation == .vertical ? 0 : japaneseMiddle)
             var band = frame
             band.size.height -= max(frame.height - lineHeight, 0)
@@ -108,10 +113,17 @@ final nonisolated class LineHeightSegmentLayoutManager: NSTextLayoutManager {
         return frames
     }
 
+    /// 座標で探すと、TextKit 2は打鍵のたびに文書の先頭からレイアウトを確かめるので、まず位置で探す。行末のカーソルは次の段落の位置を指すことがあるので、座標が段落に入らなければ座標で探す
     /// 空の文書にはレイアウトフラグメントがない
-    private func baselinePosition(of frame: CGRect) -> CGFloat? {
+    private func baselinePosition(of frame: CGRect, near location: (any NSTextLocation)?) -> CGFloat? {
         let bottom = frame.maxY - 1
-        guard let fragment = textLayoutFragment(for: CGPoint(x: frame.midX, y: bottom)),
+        let candidate = location.flatMap { location -> NSTextLayoutFragment? in
+            guard let fragment = textLayoutFragment(for: location),
+                  fragment.layoutFragmentFrame.minY <= bottom, bottom < fragment.layoutFragmentFrame.maxY
+            else { return nil }
+            return fragment
+        }
+        guard let fragment = candidate ?? textLayoutFragment(for: CGPoint(x: frame.midX, y: bottom)),
               let paragraph = fragment.textElement as? NSTextParagraph
         else { return nil }
         let top = fragment.layoutFragmentFrame.minY
@@ -250,10 +262,8 @@ final class EditorTextView: NSTextView {
         guard let layoutManager = textLayoutManager,
               let range = layoutManager.textRange(for: NSRange(location: location, length: 0))
         else { return nil }
-        if let viewport = layoutManager.textViewportLayoutController.viewportRange {
-            layoutManager.ensureLayout(for: viewport)
-        }
-        layoutManager.ensureLayout(for: range)
+        let viewport = layoutManager.textViewportLayoutController.viewportRange
+        layoutManager.ensureLayout(for: viewport?.union(range) ?? range)
         var frame: NSRect?
         layoutManager.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) { _, rect, _, _ in
             frame = rect
