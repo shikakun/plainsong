@@ -82,9 +82,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         textView.drawsBackground = false
         scrollView.backgroundColor = .textBackgroundColor
         apply(settings)
+        // 本文を入れてからウィンドウに置くと、行の長さを決める前の大きさで文書全体を組んでしまう
+        editorWindow.contentView = container
         // 代入するとカーソルは末尾に移る
         textView.string = text
-        editorWindow.contentView = container
+        markdownHighlighter.processPendingEdits()
         editorWindow.makeFirstResponder(textView)
         scrollSelectionToVisible()
         // 全画面のあいだにツールバーを出し入れしたときは、全画面から戻ったときに測り直す
@@ -132,6 +134,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     func replaceText(_ text: String) {
         textView.discardMarkedTextIfNeeded()
         textView.string = text
+        markdownHighlighter.processPendingEdits()
     }
 
     func breakUndoCoalescing() {

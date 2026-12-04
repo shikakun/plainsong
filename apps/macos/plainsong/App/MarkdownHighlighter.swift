@@ -106,6 +106,11 @@ final class MarkdownHighlighter {
         }
     }
 
+    /// 本文を入れ替えてすぐ組むと、強調と組版の属性を付ける前の本文を組み、付けたあとにまた全体を組み直すので、待たずに付ける
+    func processPendingEdits() {
+        processPending()
+    }
+
     private func processPending() {
         pendingTask = nil
         guard let pendingRange, let storage = textView?.textStorage else { return }
